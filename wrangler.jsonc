@@ -6,7 +6,13 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    // Without this, Cloudflare serves any path that matches a real file in
+    // dist/ (e.g. "/", which matches the homepage) BEFORE ever invoking
+    // this Worker's fetch handler — so the billing.c9ine.com hostname
+    // routing below was silently skipped for every such path. Forces the
+    // Worker to run first for every request instead.
+    "run_worker_first": true
   },
   "send_email": [
     {

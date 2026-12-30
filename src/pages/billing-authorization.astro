@@ -1,0 +1,343 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageIntro from '../components/PageIntro.astro';
+
+// Not a secret — Turnstile site keys are meant to be public and live in the
+// page itself (same key the main contact form uses). The matching secret
+// key lives server-side only, as a Worker secret — see src/worker.ts.
+const TURNSTILE_SITE_KEY = '0x4AAAAAAFOhBrVVDwX-YJPd';
+---
+
+<BaseLayout
+  title="Google Cloud Reseller Authorization"
+  description="Authorize C-9INE to act as your Google Cloud reseller and manage billing on your behalf."
+  noindex
+>
+  <PageIntro eyebrow="Google Cloud Reseller Authorization">
+    <h1>Authorize C-9INE as your Google Cloud reseller</h1>
+    <p class="lede">
+      Complete this form to authorize C-9INE to set up and manage a Google Cloud billing
+      subaccount on your organisation's behalf.
+    </p>
+  </PageIntro>
+
+  <section class="section section-tight">
+    <div class="container">
+      <form
+        class="billing-form"
+        method="POST"
+        action="/api/billing-authorization"
+        data-sending-label="Submitting…"
+        data-success-message="Thanks — your authorization has been submitted. We'll be in touch shortly."
+        data-error-message="Something went wrong submitting the form. Please try again, or email contact@c9ine.com."
+      >
+        {/* Honeypot: hidden off-screen, never seen or filled by a real
+           visitor. Anything submitted in it marks the request as a bot
+           — see src/worker.ts. */}
+        <div class="billing-form__hp" aria-hidden="true">
+          <label for="website">Website</label>
+          <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
+        </div>
+
+        <fieldset>
+          <legend>1. Company Profile</legend>
+
+          <div class="billing-form__row">
+            <label for="company_name">Company legal name</label>
+            <input type="text" id="company_name" name="company_name" required placeholder="Acme Corp" autocomplete="organization" />
+            <p class="billing-form__hint">Enter the official registered name of your organisation.</p>
+          </div>
+
+          <div class="billing-form__row">
+            <label for="domain">Primary domain name</label>
+            <input type="text" id="domain" name="domain" required placeholder="acme.com" />
+            <p class="billing-form__hint">The primary domain associated with your Google Workspace or Cloud Identity organisation.</p>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>2. Primary Billing &amp; Administrative Contact</legend>
+
+          <div class="billing-form__row billing-form__row--split">
+            <div>
+              <label for="contact_first_name">First name</label>
+              <input type="text" id="contact_first_name" name="contact_first_name" required autocomplete="given-name" />
+            </div>
+            <div>
+              <label for="contact_last_name">Last name</label>
+              <input type="text" id="contact_last_name" name="contact_last_name" required autocomplete="family-name" />
+            </div>
+          </div>
+
+          <div class="billing-form__row">
+            <label for="contact_email">Contact email address</label>
+            <input type="email" id="contact_email" name="contact_email" required placeholder="admin@acme.com" autocomplete="email" />
+            <p class="billing-form__hint">Must use the company's domain name.</p>
+          </div>
+
+          <div class="billing-form__row">
+            <label for="contact_phone">Phone number</label>
+            <input type="tel" id="contact_phone" name="contact_phone" required autocomplete="tel" />
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>3. Physical &amp; Legal Address</legend>
+
+          <div class="billing-form__row">
+            <label for="address">Street address</label>
+            <input type="text" id="address" name="address" required autocomplete="street-address" />
+          </div>
+
+          <div class="billing-form__row billing-form__row--split">
+            <div>
+              <label for="city">City</label>
+              <input type="text" id="city" name="city" required autocomplete="address-level2" />
+            </div>
+            <div>
+              <label for="region">State / region</label>
+              <input type="text" id="region" name="region" autocomplete="address-level1" />
+            </div>
+          </div>
+
+          <div class="billing-form__row billing-form__row--split">
+            <div>
+              <label for="postal_code">Postal / ZIP code</label>
+              <input type="text" id="postal_code" name="postal_code" autocomplete="postal-code" />
+            </div>
+            <div>
+              <label for="country">Country</label>
+              <input type="text" id="country" name="country" required autocomplete="country-name" />
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>4. Google Cloud Authorization Details</legend>
+
+          <div class="billing-form__row">
+            <label for="currency">Google Cloud billing currency</label>
+            <select id="currency" name="currency" required>
+              <option value="USD" selected>USD (US Dollar)</option>
+            </select>
+          </div>
+
+          <div class="billing-form__row">
+            <label for="gcp_project">GCP project ID or estimated usage (optional)</label>
+            <textarea id="gcp_project" name="gcp_project" rows="3"></textarea>
+            <p class="billing-form__hint">If you have an existing GCP project or an estimated monthly budget, please list it here.</p>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>5. Consent &amp; Terms of Service</legend>
+
+          <label class="billing-form__checkbox">
+            <input type="checkbox" id="consent" name="consent" required />
+            {/*
+              Placeholder wording, not yet legal-reviewed — flagged to Paul
+              to finalize and link the real Reseller Program Terms before
+              this page goes live to any customer. Do not treat this copy
+              as final/binding.
+            */}
+            <span>
+              I authorize C-9INE to act as our Google Cloud reseller and set up a Google Cloud
+              billing subaccount on our behalf. I accept C-9INE's Reseller Program Terms and
+              authorize the linkage of our projects to the C-9INE reseller account.
+            </span>
+          </label>
+        </fieldset>
+
+        {/* Cloudflare Turnstile — same bot check as the main contact form.
+           Invisible for most real visitors; verified server-side before
+           any email gets sent. See src/worker.ts. */}
+        <div class="cf-turnstile" data-sitekey={TURNSTILE_SITE_KEY} data-theme="dark"></div>
+
+        <div class="billing-form__actions">
+          <button type="submit" class="btn btn-primary">Submit authorization</button>
+        </div>
+
+        <p class="billing-form__status" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+  </section>
+</BaseLayout>
+
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+
+<script>
+  // Same JS-enhanced submit pattern as the main contact form (see
+  // ContactForm.astro) — works with JS for the inline success/error
+  // message, falls back to a plain POST + redirect without it.
+  document.querySelectorAll<HTMLFormElement>('.billing-form').forEach((form) => {
+    const status = form.querySelector<HTMLElement>('.billing-form__status');
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (!status || !button) return;
+
+    const sendLabel = button.textContent ?? '';
+    const sendingLabel = form.dataset.sendingLabel ?? sendLabel;
+    const successMessage = form.dataset.successMessage ?? '';
+    const errorMessage = form.dataset.errorMessage ?? '';
+
+    const params = new URLSearchParams(location.search);
+    if (params.has('sent') || params.has('error')) {
+      const ok = params.has('sent');
+      status.textContent = ok ? successMessage : errorMessage;
+      status.classList.add(ok ? 'billing-form__status--ok' : 'billing-form__status--error');
+      params.delete('sent');
+      params.delete('error');
+      const query = params.toString();
+      history.replaceState(null, '', location.pathname + (query ? `?${query}` : ''));
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      button.textContent = sendingLabel;
+      status.textContent = '';
+      status.classList.remove('billing-form__status--ok', 'billing-form__status--error');
+
+      let ok = false;
+      try {
+        const res = await fetch(form.action, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new FormData(form),
+        });
+        const data = (await res.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+        ok = res.ok && data.ok === true;
+      } catch {
+        ok = false;
+      }
+
+      status.textContent = ok ? successMessage : errorMessage;
+      status.classList.add(ok ? 'billing-form__status--ok' : 'billing-form__status--error');
+      button.disabled = false;
+      button.textContent = sendLabel;
+      if (ok) form.reset();
+    });
+  });
+</script>
+
+<style>
+  .billing-form {
+    display: grid;
+    gap: 2.5rem;
+    max-width: 38rem;
+  }
+
+  fieldset {
+    display: grid;
+    gap: 1.5rem;
+    border: none;
+    padding: 0;
+  }
+
+  legend {
+    padding: 0;
+    margin-bottom: 0.5rem;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: var(--step-0);
+    color: var(--aquamarine);
+  }
+
+  .billing-form__row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .billing-form__row--split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+
+  .billing-form__row--split > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  label {
+    font-size: var(--step--1);
+    color: var(--silver);
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    font-size: var(--step-0);
+    color: var(--white-smoke);
+    background: var(--gunmetal-raised);
+    border: 1px solid var(--gunmetal-line);
+    border-radius: var(--border-radius);
+    padding: 0.75em 0.9em;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    border-color: var(--aquamarine);
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  .billing-form__hint {
+    font-size: var(--step--1);
+    color: var(--silver);
+    opacity: 0.8;
+  }
+
+  .billing-form__checkbox {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    font-size: var(--step--1);
+    color: var(--silver);
+    line-height: 1.5;
+  }
+
+  .billing-form__checkbox input {
+    margin-top: 0.2rem;
+    flex: none;
+  }
+
+  .billing-form__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+
+  .billing-form__hp {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .billing-form__status {
+    min-height: 1.5em;
+    font-size: var(--step--1);
+  }
+
+  .billing-form__status--ok {
+    color: var(--aquamarine);
+  }
+
+  .billing-form__status--error {
+    color: #f08080;
+  }
+
+  @media (max-width: 560px) {
+    .billing-form__row--split {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

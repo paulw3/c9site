@@ -1,9 +1,11 @@
-// Serves the static site for every route except /api/contact, which this
-// handles directly: validates the submission, emails it to contact@c9ine.com
-// via Cloudflare's own Email Service (the `EMAIL` send_email binding below —
-// no third-party API, nothing to sign up for beyond Cloudflare itself), and
-// responds either as JSON (the JS-enhanced form) or a redirect with a status
-// query param (the plain-HTML fallback for no-JS).
+// Serves the static site for every route except /api/contact and
+// /api/billing-authorization, which this handles directly: validates the
+// submission, emails it via Cloudflare's own Email Service (the `EMAIL`
+// send_email binding below — no third-party API, nothing to sign up for
+// beyond Cloudflare itself), and responds either as JSON (the JS-enhanced
+// form) or a redirect with a status query param (the plain-HTML fallback
+// for no-JS). Also serves billing.c9ine.com, a separate Custom Domain
+// bound to this same Worker for the reseller-authorization form.
 export interface Env {
   ASSETS: Fetcher;
   EMAIL: SendEmail;
@@ -12,6 +14,24 @@ export interface Env {
 
 const CONTACT_PATH = '/api/contact';
 const TO_EMAIL = 'contact@c9ine.com';
+const BILLING_AUTH_PATH = '/api/billing-authorization';
+const TO_EMAIL_BILLING = 'billing@c9ine.com';
+// billing.c9ine.com is a separate Custom Domain bound to this same Worker
+// (added in the Cloudflare dashboard, not in code) — a single-purpose
+// subdomain sent as a direct link to one customer at a time, never linked
+// from the main site's nav. Every path on it serves the same form, except
+// real static assets (favicon, fonts, etc.) which still need to resolve
+// normally — Cloudflare's asset matching is path-based, not hostname-aware,
+// so without this check a request for /favicon.svg here would otherwise
+// get rewritten too.
+const BILLING_HOSTNAME = 'billing.c9ine.com';
+// Trailing slash matters here: Astro builds this page to
+// /billing-authorization/index.html, so a fetch for the no-slash path
+// gets a 307 from the assets layer to add it. That redirect goes back to
+// the client, which re-requests the hostname — re-triggering this same
+// rewrite and bouncing forever. Fetching the exact final path once avoids
+// the round trip entirely.
+const BILLING_FORM_PATH = '/billing-authorization/';
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 // Email Sending is onboarded on the notify.c9ine.com subdomain, not the
 // root domain — keeps its DNS (MX/SPF/DKIM/DMARC) isolated from the root's
@@ -66,6 +86,18 @@ export default {
         return new Response('Method not allowed', { status: 405 });
       }
       return handleContact(request, env);
+    }
+
+    if (url.pathname === BILLING_AUTH_PATH) {
+      if (request.method !== 'POST') {
+        return new Response('Method not allowed', { status: 405 });
+      }
+      return handleBillingAuth(request, env);
+    }
+
+    if (url.hostname === BILLING_HOSTNAME && !/\.[a-z0-9]+$/i.test(url.pathname)) {
+      const formUrl = new URL(BILLING_FORM_PATH, url.origin);
+      return env.ASSETS.fetch(new Request(formUrl.toString(), request));
     }
 
     const normalizedPath = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
@@ -178,6 +210,100 @@ async function handleContact(request: Request, env: Env): Promise<Response> {
   }
 
   return respond(wantsJson, origin, locale, true, 200);
+}
+
+async function handleBillingAuth(request: Request, env: Env): Promise<Response> {
+  const wantsJson = request.headers.get('Accept')?.includes('application/json') ?? false;
+  const origin = new URL(request.url).origin;
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return respondBillingAuth(wantsJson, origin, false, 400);
+  }
+
+  // Honeypot — see handleContact above for why this responds as if it
+  // succeeded rather than revealing what tripped it.
+  if (String(form.get('website') || '').trim() !== '') {
+    return respondBillingAuth(wantsJson, origin, true, 200);
+  }
+
+  const turnstileToken = String(form.get('cf-turnstile-response') || '').trim();
+  const turnstileOk = await verifyTurnstile(
+    turnstileToken,
+    env.TURNSTILE_SECRET_KEY,
+    request.headers.get('CF-Connecting-IP')
+  );
+  if (!turnstileOk) {
+    return respondBillingAuth(wantsJson, origin, false, 400);
+  }
+
+  const companyName = String(form.get('company_name') || '').trim();
+  const domain = String(form.get('domain') || '').trim();
+  const contactFirstName = String(form.get('contact_first_name') || '').trim();
+  const contactLastName = String(form.get('contact_last_name') || '').trim();
+  const contactEmail = String(form.get('contact_email') || '').trim();
+  const contactPhone = String(form.get('contact_phone') || '').trim();
+  const address = String(form.get('address') || '').trim();
+  const city = String(form.get('city') || '').trim();
+  const region = String(form.get('region') || '').trim();
+  const postalCode = String(form.get('postal_code') || '').trim();
+  const country = String(form.get('country') || '').trim();
+  const currency = String(form.get('currency') || '').trim();
+  const gcpProject = String(form.get('gcp_project') || '').trim();
+  const consent = String(form.get('consent') || '') === 'on';
+
+  const required = [companyName, domain, contactFirstName, contactLastName, contactEmail, contactPhone, address, city, country];
+  if (required.some((v) => !v) || !isValidEmail(contactEmail) || !consent) {
+    return respondBillingAuth(wantsJson, origin, false, 400);
+  }
+
+  const bodyLines = [
+    `Company legal name: ${companyName}`,
+    `Primary domain: ${domain}`,
+    `Contact: ${contactFirstName} ${contactLastName}`,
+    `Contact email: ${contactEmail}`,
+    `Contact phone: ${contactPhone}`,
+    '',
+    `Address: ${address}`,
+    `City: ${city}`,
+    region ? `State/Region: ${region}` : null,
+    postalCode ? `Postal/ZIP code: ${postalCode}` : null,
+    `Country: ${country}`,
+    '',
+    `Currency: ${currency}`,
+    gcpProject ? `GCP project ID / estimated usage: ${gcpProject}` : null,
+    '',
+    'Consent: authorized C-9INE as Google Cloud reseller and accepted the Reseller Program Terms.',
+  ].filter((line): line is string => line !== null);
+
+  try {
+    await env.EMAIL.send({
+      from: FROM_EMAIL,
+      to: TO_EMAIL_BILLING,
+      replyTo: contactEmail,
+      subject: `Google Cloud reseller authorization — ${companyName}`,
+      text: bodyLines.join('\n'),
+    });
+  } catch (err) {
+    console.error('Email Service send failed', err);
+    return respondBillingAuth(wantsJson, origin, false, 502);
+  }
+
+  return respondBillingAuth(wantsJson, origin, true, 200);
+}
+
+function respondBillingAuth(wantsJson: boolean, origin: string, ok: boolean, status: number): Response {
+  if (wantsJson) {
+    return new Response(JSON.stringify({ ok }), {
+      status: ok ? 200 : status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  const target = new URL(BILLING_FORM_PATH, origin);
+  target.searchParams.set(ok ? 'sent' : 'error', '1');
+  return Response.redirect(target.toString(), 303);
 }
 
 function respond(wantsJson: boolean, origin: string, locale: string, ok: boolean, status: number): Response {

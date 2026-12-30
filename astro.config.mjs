@@ -23,6 +23,9 @@ export default defineConfig({
           ar: 'ar',
         },
       },
+      // Direct-link-only page (sent to individual customers, never linked
+      // from nav) — keep it out of the sitemap alongside its noindex tag.
+      filter: (page) => !page.includes('/billing-authorization'),
     }),
   ],
 });

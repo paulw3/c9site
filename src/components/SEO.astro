@@ -10,9 +10,13 @@ interface Props {
   // description). Falls back to `description` when not given.
   ogDescription?: string;
   locale?: Locale;
+  // For pages that are reachable but not meant to be discovered via search
+  // or crawled nav (e.g. a one-off form sent as a direct link to a specific
+  // customer) — keeps it out of the index without actually locking it down.
+  noindex?: boolean;
 }
 
-const { title, description, ogDescription = description, locale = 'en' } = Astro.props;
+const { title, description, ogDescription = description, locale = 'en', noindex = false } = Astro.props;
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 const pageTitle = title === 'C-9INE' ? title : `${title} · C-9INE`;
 
@@ -29,6 +33,7 @@ const arPath = locale === 'ar' ? pathname : otherLocalePath;
 
 <title>{pageTitle}</title>
 <meta name="description" content={description} />
+{noindex && <meta name="robots" content="noindex, nofollow" />}
 <link rel="canonical" href={canonicalURL} />
 <link rel="alternate" hreflang="en" href={new URL(enPath, Astro.site)} />
 <link rel="alternate" hreflang="ar" href={new URL(arPath, Astro.site)} />
